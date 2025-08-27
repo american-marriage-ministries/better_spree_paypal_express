@@ -18,11 +18,28 @@ module Spree
     end
 
     def provider
+      # Configure SSL here, right before use
+      ssl_options = if Rails.env.development?
+        {
+          verify_mode: OpenSSL::SSL::VERIFY_NONE  # Disable for development
+        }
+      else
+        {
+          verify_mode: OpenSSL::SSL::VERIFY_PEER,
+          ca_file: nil,
+          ca_path: '/etc/ssl/certs'
+        }
+      end
+
       ::PayPal::SDK.configure(
-        :mode      => preferred_server.present? ? preferred_server : "sandbox",
-        :username  => preferred_login,
-        :password  => preferred_password,
-        :signature => preferred_signature)
+        mode: preferred_server.present? ? preferred_server : "sandbox",
+        username: preferred_login,
+        password: preferred_password,
+        signature: preferred_signature,
+        http_timeout: 30,
+        ssl_options: ssl_options
+      )
+      
       provider_class.new
     end
 
@@ -68,6 +85,32 @@ module Spree
         end
         pp_response
       end
+    end
+
+    def cancel(payment, response = nil)
+      return ActiveMerchant::Billing::Response.new(true, "No payment to cancel", {}, {}) if payment.nil?
+      return ActiveMerchant::Billing::Response.new(true, "PayPal payment cancelled", {}, {}) if payment.source.nil?
+      
+      # Use refund to cancel since PayPal doesn't support traditional cancel/void
+      refund(payment, payment.amount)
+    end
+
+    def void(payment, response = nil)
+      cancel(payment, response)
+    end
+
+    def credit(amount, source, options = {})
+      # Convert amount from cents to dollars if needed
+      amount_in_dollars = amount.is_a?(Integer) ? (amount / 100.0) : amount
+      
+      # Create a dummy payment object for the refund method
+      payment = OpenStruct.new(
+        amount: amount_in_dollars,
+        source: source,
+        currency: options[:currency] || 'USD'
+      )
+      
+      refund(payment, amount_in_dollars)
     end
 
     def refund(payment, amount)

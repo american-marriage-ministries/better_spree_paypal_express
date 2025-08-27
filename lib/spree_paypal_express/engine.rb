@@ -6,21 +6,32 @@ module SpreePaypalExpress
 
     config.autoload_paths += %W(#{config.root}/lib)
 
-    # use rspec for tests
-    config.generators do |g|
-      g.test_framework :rspec
-    end
-
     def self.activate
       Dir.glob(File.join(File.dirname(__FILE__), '../../app/**/*_decorator*.rb')) do |c|
         Rails.configuration.cache_classes ? require(c) : load(c)
       end
     end
 
-    config.to_prepare &method(:activate).to_proc
+    config.to_prepare(&method(:activate).to_proc)
 
-    initializer "spree.paypal_express.payment_methods", :after => "spree.register.payment_methods" do |app|
-      app.config.spree.payment_methods << Spree::Gateway::PayPalExpress
+    config.after_initialize do |app|
+      app.config.spree.payment_methods += [
+        Spree::Gateway::PayPalExpress
+      ]
+
+      # Add the SSL configuration here
+      if Rails.env.development?
+        require 'openssl'
+        
+        PayPal::SDK.configure(
+          :http_timeout => 30,
+          :ssl_options => {
+            :verify_mode => OpenSSL::SSL::VERIFY_PEER,
+            :ca_file => nil,
+            :ca_path => '/etc/ssl/certs'
+          }
+        )
+      end
     end
   end
 end
